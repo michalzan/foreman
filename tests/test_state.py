@@ -1,4 +1,7 @@
 import json
+import os
+
+import pytest
 
 from state import State
 
@@ -117,3 +120,18 @@ def test_last_handback_is_cut_to_500_characters(repo):
     st.start_run([("PLAN.md", ["W8"])], "abc")
     st.pause_run("blocked", "x" * 900)
     assert len(st.run()["last_handback"]) == 500
+
+
+@pytest.mark.parametrize("has_nofollow", [True, False])
+def test_a_symlinked_log_is_refused_with_or_without_o_nofollow(tmp_path, monkeypatch, has_nofollow):
+    """Windows has no O_NOFOLLOW; the gates must still not append through a planted symlink (0.6.1 review)."""
+    import state
+    if not has_nofollow:
+        monkeypatch.delattr(state.os, "O_NOFOLLOW")
+    target = tmp_path / "elsewhere.txt"
+    target.write_text("")
+    (tmp_path / ".foreman").mkdir()
+    (tmp_path / ".foreman" / "gate.log").symlink_to(target)
+    with pytest.raises(OSError):
+        state.open_nofollow(tmp_path / ".foreman" / "gate.log", os.O_WRONLY | os.O_APPEND | os.O_CREAT)
+    assert target.read_text() == ""

@@ -9,6 +9,20 @@ import time
 from pathlib import Path
 
 
+def open_nofollow(path: Path, flags: int) -> int:
+    """os.open that refuses a symlink at `path`. Windows has no O_NOFOLLOW: there the path is checked before
+    opening, and after opening it must still be the file that was opened."""
+    nofollow = getattr(os, "O_NOFOLLOW", 0)
+    if not nofollow and os.path.islink(path):
+        raise OSError(errno.ELOOP, "refusing to write through a symlink", str(path))
+    fd = os.open(path, flags | nofollow, 0o644)
+    if not nofollow:
+        opened, there = os.fstat(fd), os.lstat(path)
+        if os.path.islink(path) or (opened.st_dev, opened.st_ino) != (there.st_dev, there.st_ino):
+            os.close(fd)
+            raise OSError(errno.ELOOP, "the file was swapped for a symlink while being opened", str(path))
+    return fd
+
 class State:
     def __init__(self, root: Path):
         self.dir = root / ".foreman"
@@ -27,7 +41,7 @@ class State:
         self.dir.mkdir(exist_ok=True)
         if self.dir.is_symlink():
             raise OSError(errno.ELOOP, "the Foreman state directory is a symlink", str(self.dir))
-        return os.open(self.dir / name, flags | os.O_WRONLY | getattr(os, "O_NOFOLLOW", 0), 0o644)  # Windows has no O_NOFOLLOW
+        return open_nofollow(self.dir / name, flags | os.O_WRONLY)
 
     def _write(self, name: str, data: dict) -> None:
         tmp = self.dir / (name + ".tmp")

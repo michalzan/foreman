@@ -17,7 +17,7 @@ import gitutil
 import hookio
 import judge
 import trust
-from state import State
+from state import State, open_nofollow
 
 MAX_ATTEMPTS = 3
 TAIL_LINES = 40
@@ -72,8 +72,7 @@ def _park(decl: declaration.Declaration, title: str, detail: str) -> bool:
     if not declaration.stays_inside(decl.root, decl.parked):
         return False
     try:
-        fd = os.open(decl.root / decl.parked,
-                     os.O_WRONLY | os.O_APPEND | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o644)
+        fd = open_nofollow(decl.root / decl.parked, os.O_WRONLY | os.O_APPEND | os.O_CREAT)
         with os.fdopen(fd, "a", encoding="utf-8", errors="surrogateescape") as f:
             f.write(f"\n## {time.strftime('%Y-%m-%d %H:%M')} {title}\n\n```\n{detail}\n```\n")
         return True
