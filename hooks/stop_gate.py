@@ -25,9 +25,11 @@ TAIL_LINES = 40
 SUBAGENT_PATIENCE_SECONDS = 3 * 3600
 LAUNCHED = re.compile(r"Async agent launched.*?agentId: (\w+)", re.S)
 AGENT_TOOLS = ("Agent", "Task")  # Task: the tool's name before Claude Code 2.1
-NOTIFIED = re.compile(r"<task-notification>\s*<task-id>(\w+)</task-id>(.*?)(?=<task-notification>|\Z)", re.S)
-# Claude Code 2.1.312 notifies "completed" when a subagent pauses on its own background work, before it reports.
-INTERIM = "has not reported yet"
+NOTIFIED = re.compile(r"<task-notification>\s*<task-id>(\w+)</task-id>(.*?)(?=</task-notification>|<task-notification>|\Z)",
+                      re.S)
+# Claude Code notifies "completed" when a subagent pauses on its own background work, with a <note> just before
+# <result>. Only the part before the first <result> counts: the result is the subagent's own text.
+INTERIM = re.compile(r"<note>[^<]*may be interim[^<]*</note>\s*$")
 
 
 @dataclass
@@ -45,10 +47,18 @@ def run_check(decl: declaration.Declaration) -> tuple[bool, str]:
     try:
         out, _ = proc.communicate(timeout=decl.check_timeout)
     except subprocess.TimeoutExpired:
-        os.killpg(proc.pid, signal.SIGKILL)
+        _kill_tree(proc)
         proc.communicate()
         return False, f"check timed out after {decl.check_timeout}s"
     return proc.returncode == 0, "\n".join(out.splitlines()[-TAIL_LINES:])
+
+
+def _kill_tree(proc: subprocess.Popen) -> None:
+    """Kill the check and everything it started; Windows has neither process groups nor SIGKILL."""
+    if hasattr(os, "killpg"):
+        os.killpg(proc.pid, signal.SIGKILL)
+    else:
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True)
 
 
 def _save_counts(st: State, session_id: str, counts: dict) -> None:
@@ -63,7 +73,7 @@ def _park(decl: declaration.Declaration, title: str, detail: str) -> bool:
         return False
     try:
         fd = os.open(decl.root / decl.parked,
-                     os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o644)
+                     os.O_WRONLY | os.O_APPEND | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o644)
         with os.fdopen(fd, "a", encoding="utf-8", errors="surrogateescape") as f:
             f.write(f"\n## {time.strftime('%Y-%m-%d %H:%M')} {title}\n\n```\n{detail}\n```\n")
         return True
@@ -133,7 +143,7 @@ def _subagents(transcript_path: str, now: float) -> dict[str, bool]:
         content = (rec.get("message") or {}).get("content")
         if rec.get("type") == "queue-operation":
             for agent, body in NOTIFIED.findall(str(rec.get("content", ""))):
-                if INTERIM in body:
+                if INTERIM.search(body.partition("<result>")[0]):
                     interim.add(agent)
                 else:
                     started.pop(agent, None)
@@ -274,7 +284,9 @@ def _evaluate(inp: dict, *, check, ask, now: float | None) -> Outcome:
             "Move it to the top of the repository."))
     decl = declaration.load(root)
     st = State(root)
-    if not st.run():  # outside a run the user is at the desk: no check, no walkthrough, no judge
+    # Outside a run the user is at the desk: no check, no walkthrough, no judge. An unreadable run.json is not
+    # "no run": that would switch the check off for the rest of the run.
+    if not st.run() and not (st.dir / "run.json").exists():
         st.log(step="stop", action="allow")
         return Outcome("allow")
     waiting = running_subagents(inp, time.time() if now is None else now)

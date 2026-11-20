@@ -27,7 +27,7 @@ class State:
         self.dir.mkdir(exist_ok=True)
         if self.dir.is_symlink():
             raise OSError(errno.ELOOP, "the Foreman state directory is a symlink", str(self.dir))
-        return os.open(self.dir / name, flags | os.O_WRONLY | os.O_NOFOLLOW, 0o644)
+        return os.open(self.dir / name, flags | os.O_WRONLY | getattr(os, "O_NOFOLLOW", 0), 0o644)  # Windows has no O_NOFOLLOW
 
     def _write(self, name: str, data: dict) -> None:
         tmp = self.dir / (name + ".tmp")

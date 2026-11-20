@@ -170,6 +170,24 @@ def test_main_fails_closed_on_a_crash(repo, monkeypatch):
     assert code == 2
 
 
+def test_main_fails_closed_when_the_worker_exits(repo, monkeypatch):
+    """decide() runs in a thread: a SystemExit there must block, not read as "no reason" (0.6.1)."""
+    def leave(inp, home=None):
+        raise SystemExit(0)
+    monkeypatch.setattr(guard, "decide", leave)
+    code, _ = run_main(monkeypatch, bash(repo, "git push origin main"))
+    assert code == 2
+
+
+def test_the_script_flushes_its_answer_before_it_exits(repo):
+    """The script ends with os._exit, which skips Python's own flush (0.6.1)."""
+    import subprocess
+    proc = subprocess.run([sys.executable, guard.__file__], input=json.dumps(bash(repo, "git push origin main")),
+                          capture_output=True, text=True, timeout=30)
+    assert proc.returncode == 0, proc.stderr
+    assert json.loads(proc.stdout)["hookSpecificOutput"]["permissionDecision"] == "ask"
+
+
 # adversarial review 2026-10-19
 
 def test_an_unapproved_declaration_makes_every_push_ask(repo, tmp_path):

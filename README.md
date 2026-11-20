@@ -75,7 +75,7 @@ The scarce resource is your attention, not the model's ability or tokens. The ai
 
 - Claude Code with the `claude` CLI on `PATH` (the judge runs `claude -p --model haiku` on stops during a run, on your plan or API key; `FOREMAN_JUDGE_MODEL` picks another model)
 - [uv](https://docs.astral.sh/uv/) and Python 3.12 (uv fetches it if needed)
-- git; macOS or Linux
+- git; macOS or Linux. Windows is untested: 0.6.1 removed the Unix-only calls that made the guard block every call there
 - A project with a check command that is fast enough to run after every unit and that actually fails when something is broken (`make check`, `npm test`, ...). Without one Foreman has little to hold the session to.
 - Plans with numbered units and a resume point, for example from the superpowers `writing-plans` skill.
 

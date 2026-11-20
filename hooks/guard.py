@@ -14,8 +14,8 @@ import itertools
 import os
 import re
 import shlex
-import signal
 import sys
+import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -856,31 +856,40 @@ def decide(inp: dict, home: Path | None = None) -> str | None:
     return None
 
 
-def _out_of_time(signum, frame):
-    raise TimeoutError(f"the guard took longer than {DEADLINE} s")
-
-
 def main() -> int:
     # No FOREMAN_JUDGE short-circuit here: the judge runs with every hook off already, and the variable
     # in front of a nested `claude -p` would otherwise switch the guard off for that session.
-    previous = signal.signal(signal.SIGALRM, _out_of_time)
-    signal.alarm(DEADLINE)
-    try:
-        reason = decide(hookio.read_input())
-        if reason:
+    # The deadline is a worker thread, not SIGALRM: Windows has no SIGALRM, and the guard crashed there on every call.
+    result: dict = {}
+
+    def work() -> None:
+        try:
+            result["reason"] = decide(hookio.read_input())
+        except BaseException as e:
+            result["error"] = e
+
+    worker = threading.Thread(target=work, daemon=True)
+    worker.start()
+    worker.join(DEADLINE)
+    try:  # fail closed: an unverified push is worse than a blocked call
+        if worker.is_alive():
+            raise TimeoutError(f"the guard took longer than {DEADLINE} s")
+        if "reason" not in result:
+            raise result.get("error") or RuntimeError("the guard stopped without a decision")
+        if result["reason"]:
             hookio.emit({"hookSpecificOutput": {
                 "hookEventName": "PreToolUse",
                 "permissionDecision": "ask",
-                "permissionDecisionReason": f"foreman: {reason}",
+                "permissionDecisionReason": f"foreman: {result['reason']}",
             }})
-    except Exception as e:  # fail closed: an unverified push is worse than a blocked call
+    except BaseException as e:
         sys.stderr.write(f"foreman guard crashed, blocking this call: {e!r}")
         return 2
-    finally:
-        signal.alarm(0)
-        signal.signal(signal.SIGALRM, previous)
     return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    code = main()
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os._exit(code)  # a worker past its deadline may still hold stdin, and a normal exit would wait on it
