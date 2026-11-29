@@ -301,6 +301,7 @@ class Part:
     strings: list[str] = field(default_factory=list)  # here-strings (<<<)
     heredoc: bool = False
     piped: bool = False  # stdin is the previous command's output
+    follows: str = ""  # the operator before it: ; && || | & ( )
 
 
 def _split(tokens: list[str]) -> list[Part]:
@@ -311,7 +312,7 @@ def _split(tokens: list[str]) -> list[Part]:
         if operator and "<" not in t and ">" not in t:  # ; & && || | ( ) and the like
             if part.words or part.writes:
                 parts.append(part)
-            part = Part(piped=t.endswith("|") and not t.endswith("||"))
+            part = Part(piped=t.endswith("|") and not t.endswith("||"), follows=t)
             i += 1
             continue
         if operator:  # a redirect; the next word is its target
@@ -406,6 +407,11 @@ def _walk(command: str, cwd: Path | None, home: Path, depth: int = 0, raw: str |
     previous: Part | None = None
     for part in _split(tokens):
         words = part.words
+        last = _last_argument(previous, env) if previous is not None and part.follows in (";", "&&", "||") else None
+        if last is None:  # mkdir -p docs/x && cd $_
+            env.pop("_", None)
+        else:
+            env["_"] = last
         i = _command_index(words)
         name = Path(words[i]).name if i is not None else ""
         if (i is None and words and all(ASSIGNMENT.match(w) for w in words)) or name in DECLARERS:
@@ -528,6 +534,17 @@ def _literal_output(part: Part | None) -> str | None:
 
 
 # Paths
+
+def _last_argument(part: Part, env: dict[str, str]) -> str | None:
+    """What `$_` holds after this command ran in the same shell: its last word, when the guard can know it."""
+    i = _command_index(part.words)
+    if i is None or part.piped or Path(part.words[i]).name in DECLARERS:
+        return None
+    word = _substitute(part.words[-1], env)
+    if any(c in word for c in "$`*?[{") or (word.startswith("~") and word != "~" and not word.startswith("~/")):
+        return None
+    return word
+
 
 def _substitute(word: str, env: dict[str, str]) -> str:
     return VARIABLE.sub(lambda m: env.get(m.group(1) or m.group(2), m.group(0)), word) if env else word

@@ -247,6 +247,23 @@ def test_a_directory_change_the_guard_cannot_follow_still_asks(repo, tmp_path):
         assert guard.decide(bash(repo, command), home=tmp_path), command
 
 
+def test_cd_to_the_last_argument_is_followed(repo, tmp_path):
+    # $_ is the previous command's last word: a run waited 6 h on this ask overnight
+    assert guard.decide(bash(repo, "mkdir -p docs/x && cd $_ && cat > a.md <<'EOF'\nhi\nEOF"), home=tmp_path) is None
+    assert "run.json" in guard.decide(bash(repo, "mkdir -p .foreman && cd $_ && echo x > run.json"), home=tmp_path)
+    assert "settings.json" in guard.decide(bash(repo, f"mkdir -p {repo}/.claude; cd ${{_}}; echo x > settings.json"), home=tmp_path)
+
+
+def test_a_last_argument_the_guard_cannot_know_still_asks(repo, tmp_path):
+    for command in ("cd $_ && echo x > a.md",  # set before this command
+                    "ls docs | mkdir -p x && cd $_ && echo x > a.md",  # end of a pipeline
+                    "mkdir -p x & cd $_ && echo x > a.md",  # backgrounded
+                    "mkdir -p x/* && cd $_ && echo x > a.md",  # a glob
+                    "export D=x && cd $_ && echo x > a.md",
+                    "mkdir -p $X && cd $_ && echo x > a.md"):
+        assert guard.decide(bash(repo, command), home=tmp_path) == "this command writes after a cd the guard cannot follow", command
+
+
 def test_leaving_a_harness_project_to_push_elsewhere_asks(repo, tmp_path):
     other = tmp_path / "other"
     other.mkdir()

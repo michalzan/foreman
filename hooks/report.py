@@ -16,6 +16,7 @@ from collections import Counter
 from pathlib import Path
 
 import declaration
+from state import State
 
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 OPENINGS = ("complete", "blocked", "decision")
@@ -49,7 +50,14 @@ def _marked(run: list[dict]) -> bool:
     return bool(run) and run[0].get("step") == "run"
 
 
-def invariants(run: list[dict]) -> list[tuple[str, str]]:
+def is_open(root: Path, run: list[dict]) -> bool:
+    """The run the state file still holds: no hand-back yet is no failure yet."""
+    current = State(root).run()
+    return (bool(current) and _marked(run) and current.get("start_head") == run[0].get("head")
+            and not any(e.get("step") == "run" and e.get("action") == "end" for e in run))
+
+
+def invariants(run: list[dict], open_run: bool = False) -> list[tuple[str, str]]:
     """(status, line) per promise: ok, FAIL, or ? where the log is too old to tell."""
     out: list[tuple[str, str]] = []
     count = Counter((e.get("step"), e.get("action")) for e in run)
@@ -112,6 +120,8 @@ def invariants(run: list[dict]) -> list[tuple[str, str]]:
         out.append(("?", "hand-back: this log is too old to show it"))
     elif handed and (paused or handed[-1][0] > max(work, default=-1)):
         out.append(("ok", f"hand-back: {handed[-1][1]}"))
+    elif open_run:
+        out.append(("?", "hand-back: none yet, the run is still open"))
     else:
         out.append(("FAIL", "no hand-back: the log ends without Run complete, Blocked on you or Decision needed"))
     return out
@@ -154,7 +164,7 @@ def render(root: Path, since: str = "", versions: dict | None = None) -> str:
         head = (f"Run {n}: started {start.get('ts', '?')}, {start.get('units', '?')} units" if _marked(run)
                 else f"Run {n} (log from before run markers): {run[0].get('ts', '?')} to {run[-1].get('ts', '?')}")
         lines += ["", head]
-        lines += [f"  {status:4} {line}" for status, line in invariants(run)]
+        lines += [f"  {status:4} {line}" for status, line in invariants(run, n == len(found) and is_open(root, run))]
         lines.append(f"  {summary(run)}")
     return "\n".join(lines)
 

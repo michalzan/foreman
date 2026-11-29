@@ -8,6 +8,8 @@ import os
 import time
 from pathlib import Path
 
+import declaration
+
 
 def open_nofollow(path: Path, flags: int) -> int:
     """os.open that refuses a symlink at `path`. Windows has no O_NOFOLLOW: there the path is checked before
@@ -123,3 +125,12 @@ class State:
         event = {"ts": time.strftime("%Y-%m-%dT%H:%M:%S"), **event}
         with os.fdopen(self._open("gate.log", os.O_CREAT | os.O_APPEND), "a", encoding="utf-8") as f:
             f.write(json.dumps(event) + "\n")
+
+
+def project_root(inp: dict) -> Path | None:
+    """The project a gate acts for. The hook's cwd is the shell's and follows a cd into another project, so the
+    one the session started in (CLAUDE_PROJECT_DIR) wins when it holds the run; without a run, the cwd's."""
+    here = declaration.find_root(Path(inp.get("cwd") or os.getcwd()))
+    start = os.environ.get("CLAUDE_PROJECT_DIR")
+    home = declaration.find_root(Path(start)) if start else None
+    return next((r for r in (home, here) if r is not None and State(r).run()), here or home)

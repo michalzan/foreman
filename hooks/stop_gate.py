@@ -17,7 +17,7 @@ import gitutil
 import hookio
 import judge
 import trust
-from state import State, open_nofollow
+from state import State, open_nofollow, project_root
 
 MAX_ATTEMPTS = 3
 TAIL_LINES = 40
@@ -221,7 +221,7 @@ def _opening(message: str) -> str:
 
 def _stale(inp: dict, now: float) -> Outcome | None:
     """Hooks loaded before they last changed: during a run, hold it until the session hands back to the user."""
-    root = declaration.find_root(Path(inp.get("cwd") or os.getcwd()))
+    root = project_root(inp)
     if root is None or not trust.is_trusted(root) or not gitutil.is_toplevel(root):
         return None
     st = State(root)
@@ -262,7 +262,7 @@ def evaluate(inp: dict, *, check=run_check, ask=judge.ask, now: float | None = N
 
 
 def _evaluate(inp: dict, *, check, ask, now: float | None) -> Outcome:
-    root = declaration.find_root(Path(inp.get("cwd") or os.getcwd()))
+    root = project_root(inp)
     if root is None:
         return Outcome("allow")
     if not trust.is_trusted(root):  # an unapproved declaration is never executed

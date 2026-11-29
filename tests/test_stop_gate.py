@@ -1015,3 +1015,16 @@ def test_a_hand_back_the_judge_refused_until_it_gave_up_does_not_pause(repo):
     assert "paused" not in State(repo).run()
     assert not any(e["step"] == "stop" for e in _events(repo))
     assert hand_back_status(repo)[0] == "FAIL"
+
+
+def test_a_cd_into_another_project_still_checks_the_run(repo, tmp_path, monkeypatch):
+    other = tmp_path / "other"
+    other.mkdir()
+    write_decl(other, DECL)
+    in_run(repo)
+    (repo / "a.py").write_text("x")
+    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(repo))
+    assert stop_gate.evaluate(inp(other), check=failing).action == "block"
+    # a session started elsewhere that cds into the project with the run is checked there, as before
+    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(other))
+    assert stop_gate.evaluate(inp(repo), check=failing).action == "block"

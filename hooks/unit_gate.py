@@ -14,7 +14,7 @@ import declaration
 import gitutil
 import hookio
 import trust
-from state import State
+from state import State, project_root
 from stop_gate import MAX_ATTEMPTS, Outcome, _park, changed_during_run, pending_subagents, run_check
 
 
@@ -32,7 +32,7 @@ def evaluate(inp: dict, *, check=run_check, now: float | None = None) -> Outcome
 
 
 def _resume(inp: dict) -> None:
-    root = declaration.find_root(Path(inp.get("cwd") or os.getcwd()))
+    root = project_root(inp)
     if root is not None and (run := State(root).run()) and run.get("paused"):
         State(root).resume_run(inp.get("session_id", ""))  # the launch is the user's go-ahead: the gates are back on
 
@@ -40,7 +40,7 @@ def _resume(inp: dict) -> None:
 def _decide(inp: dict, *, check, now: float | None) -> Outcome:
     if inp.get("tool_name") not in ("Agent", "Task") or inp.get("agent_id"):
         return Outcome("allow")  # not a launch, or a subagent's own subagents, which work inside its unit
-    root = declaration.find_root(Path(inp.get("cwd") or os.getcwd()))
+    root = project_root(inp)
     if root is None or not gitutil.is_toplevel(root):
         return Outcome("allow")  # the stop gate and the doctor say why the gates are off
     st = State(root)

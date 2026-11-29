@@ -179,7 +179,7 @@ def build(root: Path, since: str = "", until: str = "", base: Path | None = None
         sizes = [_context(e.data) for e in entries if e.file == f and e.data.get("type") == "assistant"]
         sizes = [s for s in sizes if s]
         contexts.append(f"{f.stem[:8]} (context {sizes[0] // 1000}k -> {sizes[-1] // 1000}k)" if sizes else f.stem[:8])
-    checks = report.invariants(run)
+    checks = report.invariants(run, report.is_open(root, run))
     hits: dict[str, list[str]] = {}
     # flags only: _line folds runs of spaces, so message text never holds the "  <- " marker
     for eid, (ts, kind, text, where) in zip(index, rows):

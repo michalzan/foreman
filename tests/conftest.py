@@ -96,6 +96,12 @@ def in_run(root):
 
 
 @pytest.fixture(autouse=True)
+def no_project_dir(monkeypatch):
+    """Claude Code sets it for hooks and for commands a session runs: tests set it themselves."""
+    monkeypatch.delenv("CLAUDE_PROJECT_DIR", raising=False)
+
+
+@pytest.fixture(autouse=True)
 def no_tunnels(request, monkeypatch):
     """Tests must not depend on the tunnels open on this machine."""
     if request.module.__name__ != "test_tunnels":

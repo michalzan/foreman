@@ -107,3 +107,15 @@ def test_a_run_resumed_after_a_hand_back_must_hand_back_again():
                {"step": "run", "action": "resume"}, LAUNCH("a1"),
                {"step": "stop", "action": "allow", "opening": "other"})
     assert "no hand-back: the log ends without Run complete, Blocked on you or Decision needed" in problems(run)
+
+
+def test_a_run_still_open_has_not_failed_to_hand_back(tmp_path):
+    # 2026-11-26: a review read the log 12 s before the run's Run complete and reported no hand-back
+    from state import State
+    events = rows(START, LAUNCH("a1"), CHECKED)
+    [run] = report.runs(events)
+    assert ("?", "hand-back: none yet, the run is still open") in report.invariants(run, open_run=True)
+    assert not report.is_open(tmp_path, run)
+    State(tmp_path).start_run([("PLAN.md", ["W1"])], "abc")
+    assert report.is_open(tmp_path, run)
+    assert not report.is_open(tmp_path, report.runs(events + rows(END))[0])

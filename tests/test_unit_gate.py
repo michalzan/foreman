@@ -334,3 +334,15 @@ def test_a_failing_check_that_prints_non_utf8_bytes_denies_the_launch(repo):
     (repo / "a.py").write_text("x")
     out = unit_gate.evaluate(inp(repo), now=NOW)
     assert out.action == "deny" and "bad \ufffd byte" in out.reason
+
+
+def test_a_cd_into_another_project_does_not_switch_the_gate_off(repo, tmp_path, monkeypatch):
+    # 2026-11-26: the shell sat in a sibling project with its own declaration; a launch went unchecked
+    other = tmp_path / "other"
+    other.mkdir()
+    write_decl(other, DECL)
+    start_run(repo)
+    (repo / "a.py").write_text("x")
+    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(repo))
+    assert unit_gate.evaluate(inp(other), check=failing, now=NOW).action == "deny"
+    assert not (other / ".foreman").exists()
