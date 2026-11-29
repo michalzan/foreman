@@ -268,7 +268,11 @@ def test_a_last_argument_the_guard_cannot_know_still_asks(repo, tmp_path):
                     "{ mkdir -p x; } && cd $_ && echo x > a.md",
                     "(mkdir -p x) && cd $_ && echo x > a.md",
                     "(ls; mkdir -p x) && cd $_ && echo x > a.md",
-                    "if true; then mkdir -p x; fi && cd $_ && echo x > a.md"):
+                    "if true; then mkdir -p x; fi && cd $_ && echo x > a.md",
+                    "ls docs ||\nmkdir -p x && cd $_ && echo x > a.md",  # the operator ends the line
+                    "ls docs &&\nmkdir -p x ||\ncd $_ && echo x > a.md",
+                    "coproc mkdir -p x; cd $_ && echo x > a.md",
+                    "sudo coproc mkdir -p x; cd $_ && echo x > a.md"):
         assert guard.decide(bash(repo, command), home=tmp_path) == "this command writes after a cd the guard cannot follow", command
 
 
@@ -467,3 +471,10 @@ def test_a_last_argument_after_a_skipped_command_is_not_trusted(repo, tmp_path):
     assert guard.decide(bash(repo, "ls .foreman || mkdir -p docs && cd $_ && echo x > run.json"), home=tmp_path)
     assert guard.decide(bash(repo, "mkdir -p docs/x; cd $_; echo x > a.md"), home=tmp_path) is None
     assert guard.decide(bash(repo, "test -d docs || mkdir docs; mkdir -p docs/y && cd $_ && echo x > a.md"), home=tmp_path) is None
+
+
+def test_a_line_ending_in_an_operator_goes_on(repo, tmp_path):
+    assert guard.decide(bash(repo, "ls .foreman ||\nmkdir -p docs && cd $_ && echo x > run.json"), home=tmp_path)
+    assert guard.decide(bash(repo, "mkdir -p docs/x &&\ncd $_ &&\necho x > a.md"), home=tmp_path) is None
+    [cmd] = [c for c in guard._walk("echo hi |\nbash", repo, tmp_path) if c.words and c.words[0] == "bash"]
+    assert cmd.raw and guard._split(guard._tokens("echo hi |\nbash"))[1].piped

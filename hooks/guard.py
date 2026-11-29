@@ -45,7 +45,7 @@ SHELLS = {"bash", "sh", "zsh", "dash", "ksh", "fish"}
 # Programs that run a command given to them as a string argument.
 RUNNERS = {"watch", "trap", "flock", "su", "tmux", "screen", "parallel", "concurrently", "nohup"}
 RESERVED = {"{", "}", "!", "if", "then", "elif", "else", "fi", "for", "while", "until", "do", "done", "case",
-            "esac", "select", "function", "[[", "]]"}  # a group or a branch: which command ran last is unknown
+            "esac", "select", "function", "[[", "]]", "coproc"}  # a group or a branch: which command ran last is unknown
 DECLARERS = {"export", "declare", "local", "readonly", "typeset"}
 # Words in front of the command itself. The ones in WITH_ARGS may take options or a number first.
 WRAPPERS = {"command", "builtin", "time", "then", "do", "else", "sudo", "exec", "nohup", "nice", "env", "timeout",
@@ -312,6 +312,9 @@ def _split(tokens: list[str]) -> list[Part]:
         t = tokens[i]
         operator = bool(t) and set(t) <= PUNCT
         if operator and "<" not in t and ">" not in t:  # ; & && || | ( ) and the like
+            if t == ";" and not (part.words or part.writes):  # a newline after && || |: the line goes on
+                i += 1
+                continue
             if part.words or part.writes:
                 parts.append(part)
             part = Part(piped=t.endswith("|") and not t.endswith("||"), follows=t)
@@ -549,7 +552,7 @@ def _literal_output(part: Part | None) -> str | None:
 def _last_argument(part: Part, env: dict[str, str]) -> str | None:
     """What `$_` holds after this command ran in the same shell: its last word, when the guard can know it."""
     i = _command_index(part.words)
-    if i is None or part.piped or Path(part.words[i]).name in DECLARERS or part.words[0] in RESERVED:
+    if i is None or part.piped or Path(part.words[i]).name in DECLARERS or RESERVED & set(part.words[:i + 1]):
         return None
     word = _substitute(part.words[-1], env)
     if any(c in word for c in "$`*?[{") or (word.startswith("~") and word != "~" and not word.startswith("~/")):
