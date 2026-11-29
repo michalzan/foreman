@@ -44,6 +44,8 @@ PUNCT = set("();<>|&")
 SHELLS = {"bash", "sh", "zsh", "dash", "ksh", "fish"}
 # Programs that run a command given to them as a string argument.
 RUNNERS = {"watch", "trap", "flock", "su", "tmux", "screen", "parallel", "concurrently", "nohup"}
+RESERVED = {"{", "}", "!", "if", "then", "elif", "else", "fi", "for", "while", "until", "do", "done", "case",
+            "esac", "select", "function", "[[", "]]"}  # a group or a branch: which command ran last is unknown
 DECLARERS = {"export", "declare", "local", "readonly", "typeset"}
 # Words in front of the command itself. The ones in WITH_ARGS may take options or a number first.
 WRAPPERS = {"command", "builtin", "time", "then", "do", "else", "sudo", "exec", "nohup", "nice", "env", "timeout",
@@ -405,9 +407,18 @@ def _walk(command: str, cwd: Path | None, home: Path, depth: int = 0, raw: str |
     env: dict[str, str] = {}
     branch: str | None = None
     previous: Part | None = None
+    # $_ is followed only where the previous command surely ran in this shell: no subshell, and no || before it
+    tracks = not any(set(t) <= PUNCT and set(t) & set("()") for t in tokens)
+    chain = True  # every operator since the list began is &&
     for part in _split(tokens):
         words = part.words
-        last = _last_argument(previous, env) if previous is not None and part.follows in (";", "&&", "||") else None
+        if part.follows in ("", ";"):
+            chain = True
+        elif part.follows != "&&":
+            chain = False
+        ran = tracks and previous is not None and (
+            (part.follows == "&&" and chain) or (part.follows in (";", "||") and previous.follows in ("", ";")))
+        last = _last_argument(previous, env) if ran else None
         if last is None:  # mkdir -p docs/x && cd $_
             env.pop("_", None)
         else:
@@ -538,7 +549,7 @@ def _literal_output(part: Part | None) -> str | None:
 def _last_argument(part: Part, env: dict[str, str]) -> str | None:
     """What `$_` holds after this command ran in the same shell: its last word, when the guard can know it."""
     i = _command_index(part.words)
-    if i is None or part.piped or Path(part.words[i]).name in DECLARERS:
+    if i is None or part.piped or Path(part.words[i]).name in DECLARERS or part.words[0] in RESERVED:
         return None
     word = _substitute(part.words[-1], env)
     if any(c in word for c in "$`*?[{") or (word.startswith("~") and word != "~" and not word.startswith("~/")):

@@ -260,7 +260,15 @@ def test_a_last_argument_the_guard_cannot_know_still_asks(repo, tmp_path):
                     "mkdir -p x & cd $_ && echo x > a.md",  # backgrounded
                     "mkdir -p x/* && cd $_ && echo x > a.md",  # a glob
                     "export D=x && cd $_ && echo x > a.md",
-                    "mkdir -p $X && cd $_ && echo x > a.md"):
+                    "mkdir -p $X && cd $_ && echo x > a.md",
+                    # the previous command may not have run, or ran in a subshell or a group
+                    "ls docs || mkdir -p x && cd $_ && echo x > a.md",
+                    "ls docs && mkdir -p x || cd $_ && echo x > a.md",
+                    "false && mkdir -p x; cd $_ && echo x > a.md",
+                    "{ mkdir -p x; } && cd $_ && echo x > a.md",
+                    "(mkdir -p x) && cd $_ && echo x > a.md",
+                    "(ls; mkdir -p x) && cd $_ && echo x > a.md",
+                    "if true; then mkdir -p x; fi && cd $_ && echo x > a.md"):
         assert guard.decide(bash(repo, command), home=tmp_path) == "this command writes after a cd the guard cannot follow", command
 
 
@@ -452,3 +460,10 @@ def test_git_queries_in_the_guard_have_a_timeout():
 def test_a_long_harmless_command_under_the_cap_is_read(repo, tmp_path):
     command = 'git commit -am "' + "word " * 20000 + '"'
     assert guard.decide(bash(repo, command), home=tmp_path) is None
+
+
+def test_a_last_argument_after_a_skipped_command_is_not_trusted(repo, tmp_path):
+    # when ls succeeds, mkdir is skipped and $_ is .foreman: the write lands in run state
+    assert guard.decide(bash(repo, "ls .foreman || mkdir -p docs && cd $_ && echo x > run.json"), home=tmp_path)
+    assert guard.decide(bash(repo, "mkdir -p docs/x; cd $_; echo x > a.md"), home=tmp_path) is None
+    assert guard.decide(bash(repo, "test -d docs || mkdir docs; mkdir -p docs/y && cd $_ && echo x > a.md"), home=tmp_path) is None
